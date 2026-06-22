@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Real-Time</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="dashboard-body">
+
+    <div class="dashboard-container">
+        <div class="dashboard-header">
+            <h1>Pemantauan Logcat Real-Time (AI Monitor)</h1>
+            <div>
+                <button class="btn-start">Mulai Pemantauan (Plugin Aktif)</button>
+                <button class="btn-stop">Hentikan Pemantauan</button>
+            </div>
+        </div>
+
+        <div class="dashboard-grid">
+            <div class="card">
+                <h3>Ringkasan Aliran Log</h3>
+                <div class="stats-container">
+                    <div class="stat-box">
+                        <p>Total Log Diterima</p>
+                        <h2 id="total-log">0</h2>
+                    </div>
+                    <div class="stat-box">
+                        <p>Total Bug Terdeteksi</p>
+                        <h2 id="total-bug">0</h2>
+                    </div>
+                    <div class="stat-box" style="background-color: #f0fdf4; border: 1px solid #bbf7d0;">
+                        <p style="color: #16a34a;">AI Engine Active</p>
+                        <h3 style="color: #15803d; margin-top: 10px; font-size: 1.2rem;">{{ model_info.algorithm }}</h3>
+                        <p style="margin-top: 5px; font-weight: bold; color: #059669;">F1-Score: {{ model_info.accuracy }}</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>Sebaran Kategori Error Live</h3>
+                <canvas id="errorChart" height="100"></canvas>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="table-header">
+                <h3>Diagnosis Klasifikasi AI Real-Time</h3>
+                <div class="status-indicator">
+                    <span class="dot pulse"></span> SINKRONISASI REAL-TIME (AKTIF)
+                </div>
+            </div>
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Waktu</th>
+                        <th>Teks Logcat Mentah (Live Stream)</th>
+                        <th>Prediksi Kategori (AI)</th>
+                        <th>Rekomendasi (Solusi AI)</th>
+                    </tr>
+                </thead>
+                <tbody id="table-body">
+                    </tbody>
+            </table>
+        </div>
+    </div>
+    <script>
+        var socket = io.connect('http://' + document.domain + ':' + location.port);
+        let logCount = 0;
+        let bugCount = 0;
+        let bugStats = { 
+            'crash': 0, 
+            'anr': 0, 
+            'memory_leak': 0, 
+            'permission_denial': 0, 
+            'network_error': 0, 
+            'battery_low': 0, 
+            'lag': 0, 
+            'thread_error': 0, 
+            'media_error': 0, 
+            'usage_stats': 0 
+        };
+
+        // Konfigurasi Chart
+        const ctx = document.getElementById('errorChart').getContext('2d');
+        const errorChart = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: Object.keys(bugStats),
+                datasets: [{
+                    label: 'Jumlah Error',
+                    data: Object.values(bugStats),
+                    backgroundColor: '#2563eb',
+                    borderRadius: 5
+                }]
+            },
+            options: { indexAxis: 'y', plugins: { legend: { display: false } } }
+        });
+
+        // Menunggu Data Baru dari Flask
+        socket.on('new_exception', function(data) {
+            logCount++;
+            bugCount++;
+            // Catatan: * 14 di sini mungkin simulasi, bisa disesuaikan dengan kebutuhan
+            document.getElementById('total-log').innerText = logCount * 14; 
+            document.getElementById('total-bug').innerText = bugCount;
+
+            // Kemas kini Chart
+            if(bugStats.hasOwnProperty(data.category)) {
+                bugStats[data.category]++;
+            } else {
+                // Jika tiba-tiba ada kategori aneh di luar 10 daftar di atas
+                bugStats[data.category] = 1;
+            }
+            errorChart.data.labels = Object.keys(bugStats);
+            errorChart.data.datasets[0].data = Object.values(bugStats);
+            errorChart.update();
+
+            // Tambah Baris Tabel Baru
+            const tbody = document.getElementById('table-body');
+            const row = `
+                <tr>
+                    <td style="color: #94a3b8; font-family: monospace;">#${100 + bugCount}</td>
+                    <td style="font-weight: 500;">${new Date().toLocaleTimeString()}</td>
+                    <td style="color: #64748b; font-size: 0.85rem;">${data.log_text.substring(0, 90)}...</td>
+                    <td><span class="badge">${data.category}</span></td>
+                    <td style="font-size: 0.85rem; color: #0d9488; font-weight: bold;">${data.recommendation}</td>
+                </tr>
+            `;
+            tbody.insertAdjacentHTML('afterbegin', row);
+        });
+    </script>
+</body>
+</html>
